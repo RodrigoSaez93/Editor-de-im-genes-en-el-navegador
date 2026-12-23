@@ -1,0 +1,1405 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0e12">
+  <meta name="description" content="Lumen es un editor de imágenes 100 % local: recorta, ajusta con capas reversibles y exporta en PNG, JPEG o WebP sin subir tus archivos.">
+  <title>Lumen — Editor de imágenes</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23ffb454'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23241506' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23241506'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app is-empty" id="app">
+    <!-- ───────────────────────── Barra superior ───────────────────────── -->
+    <header class="topbar">
+      <button class="brand" id="brand-btn" type="button" title="Lumen · Editor de imágenes" aria-label="Lumen, editor de imágenes">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+            <circle cx="16" cy="16" r="9.2" stroke="currentColor" stroke-width="2.6"/>
+            <circle cx="16" cy="16" r="3.4" fill="currentColor"/>
+            <path d="M16 3.2v4.2M16 24.6v4.2M3.2 16h4.2M24.6 16h4.2" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="brand-name">Lumen</span>
+        <span class="brand-tag">Editor de imágenes</span>
+      </button>
+
+      <div class="topbar-file" id="topbar-file" hidden>
+        <span class="file-icon" data-icon="image" aria-hidden="true"></span>
+        <div class="file-meta">
+          <span class="file-name" id="file-name">imagen.jpg</span>
+          <span class="file-sub" id="file-sub">—</span>
+        </div>
+        <span class="badge badge-worker" id="large-badge" hidden title="Imagen de más de 20 megapíxeles: se procesa en un worker para no bloquear la interfaz" aria-label="Imagen grande: procesando en segundo plano">
+          <span data-icon="zap" aria-hidden="true"></span> Worker
+        </span>
+      </div>
+
+      <div class="topbar-spacer"></div>
+
+      <div class="topbar-actions">
+        <div class="engine-pill" id="engine-pill" data-engine="pending" role="status" title="Detectando motor de render…" aria-label="Detectando motor de render">
+          <span class="engine-dot" aria-hidden="true"></span>
+          <span id="engine-label">Detectando…</span>
+        </div>
+        <div class="topbar-divider" aria-hidden="true"></div>
+        <button class="icon-btn" id="undo-btn" type="button" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled>
+          <span data-icon="undo" aria-hidden="true"></span>
+        </button>
+        <button class="icon-btn" id="redo-btn" type="button" title="Rehacer (Ctrl+Mayús+Z)" aria-label="Rehacer" disabled>
+          <span data-icon="redo" aria-hidden="true"></span>
+        </button>
+        <button class="btn btn-ghost topbar-open" id="open-btn" type="button" title="Abrir otra imagen (Ctrl+O)">
+          <span data-icon="folderOpen" aria-hidden="true"></span>
+          <span class="topbar-open-label">Abrir imagen</span>
+        </button>
+        <button class="icon-btn mobile-only" id="mobile-layers-btn" type="button" title="Capas e historial" aria-label="Abrir capas e historial" aria-controls="sidebar-left" aria-expanded="false">
+          <span data-icon="layers" aria-hidden="true"></span>
+        </button>
+        <button class="icon-btn mobile-only" id="mobile-panels-btn" type="button" title="Ajustes y exportación" aria-label="Abrir ajustes y exportación" aria-controls="sidebar-right" aria-expanded="false">
+          <span data-icon="sliders" aria-hidden="true"></span>
+        </button>
+      </div>
+    </header>
+
+    <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/*" hidden>
+
+    <!-- ───────────────────────── Zona de trabajo ───────────────────────── -->
+    <main class="workspace">
+      <!-- Panel izquierdo: capas + historial -->
+      <aside class="sidebar sidebar-left" id="sidebar-left" aria-label="Capas e historial">
+        <section class="panel layers-panel" aria-labelledby="layers-title">
+          <header class="panel-head">
+            <div class="panel-head-text">
+              <h2 id="layers-title">Capas de ajuste</h2>
+              <p class="panel-sub">Cada ajuste es reversible</p>
+            </div>
+            <div class="panel-head-actions">
+              <span class="count-pill" id="layers-count" title="Número de capas de ajuste">0</span>
+              <button class="text-btn" id="clear-layers-btn" type="button" hidden>Vaciar</button>
+            </div>
+          </header>
+          <div class="large-note" id="large-note" hidden>
+            <span data-icon="zap" aria-hidden="true"></span>
+            <span id="large-note-text"></span>
+          </div>
+          <div class="layers-list" id="layers-list"></div>
+        </section>
+
+        <section class="panel history-panel" aria-labelledby="history-title">
+          <header class="panel-head">
+            <div class="panel-head-text">
+              <h2 id="history-title">Historial</h2>
+              <p class="panel-sub">No destructivo · pulsa para volver</p>
+            </div>
+            <span class="count-pill" id="history-count" title="Pasos del historial">1</span>
+          </header>
+          <ol class="history-list" id="history-list"></ol>
+        </section>
+      </aside>
+
+      <!-- Centro: barra de herramientas + lienzo -->
+      <section class="center" aria-label="Área de trabajo">
+        <div class="stage-toolbar" id="stage-toolbar" hidden>
+          <!-- Herramientas normales -->
+          <div class="toolbar-group" id="toolbar-normal">
+            <button class="tool-btn tool-btn-crop" id="crop-btn" type="button" title="Recortar y cambiar proporción">
+              <span data-icon="crop" aria-hidden="true"></span>
+              <span>Recortar</span>
+            </button>
+            <div class="tool-sep" aria-hidden="true"></div>
+            <button class="tool-btn icon-only" id="rotate-left-btn" type="button" title="Rotar 90° a la izquierda" aria-label="Rotar 90° a la izquierda">
+              <span data-icon="rotateCcw" aria-hidden="true"></span>
+            </button>
+            <button class="tool-btn icon-only" id="rotate-right-btn" type="button" title="Rotar 90° a la derecha" aria-label="Rotar 90° a la derecha">
+              <span data-icon="rotateCw" aria-hidden="true"></span>
+            </button>
+            <button class="tool-btn icon-only" id="flip-h-btn" type="button" title="Voltear horizontalmente" aria-label="Voltear horizontalmente">
+              <span data-icon="flipH" aria-hidden="true"></span>
+            </button>
+            <button class="tool-btn icon-only" id="flip-v-btn" type="button" title="Voltear verticalmente" aria-label="Voltear verticalmente">
+              <span data-icon="flipV" aria-hidden="true"></span>
+            </button>
+            <div class="tool-sep" aria-hidden="true"></div>
+            <button class="tool-btn tool-btn-resize" id="resize-btn" type="button" title="Redimensionar la salida">
+              <span data-icon="resize" aria-hidden="true"></span>
+              <span>Tamaño</span>
+              <span class="tool-value" id="resize-btn-label">—</span>
+            </button>
+          </div>
+
+          <!-- Herramientas de recorte -->
+          <div class="toolbar-group toolbar-crop" id="toolbar-crop" hidden>
+            <label class="select-wrap" for="crop-aspect">
+              <span class="select-label">Proporción</span>
+              <select id="crop-aspect" class="select" aria-label="Proporción del recorte">
+                <option value="free">Libre</option>
+                <option value="original">Original</option>
+                <option value="1:1">1:1 · Cuadrado</option>
+                <option value="4:3">4:3 · Horizontal</option>
+                <option value="3:2">3:2 · Foto</option>
+                <option value="16:9">16:9 · Panorámica</option>
+                <option value="9:16">9:16 · Vertical</option>
+                <option value="3:4">3:4 · Retrato</option>
+                <option value="2:3">2:3 · Retrato foto</option>
+                <option value="4:5">4:5 · Retrato social</option>
+                <option value="5:4">5:4 · Clásica</option>
+              </select>
+            </label>
+            <div class="tool-sep" aria-hidden="true"></div>
+            <button class="tool-btn icon-only" id="crop-rotate-left-btn" type="button" title="Rotar 90° a la izquierda" aria-label="Rotar 90° a la izquierda">
+              <span data-icon="rotateCcw" aria-hidden="true"></span>
+            </button>
+            <button class="tool-btn icon-only" id="crop-rotate-right-btn" type="button" title="Rotar 90° a la derecha" aria-label="Rotar 90° a la derecha">
+              <span data-icon="rotateCw" aria-hidden="true"></span>
+            </button>
+            <button class="tool-btn icon-only" id="crop-flip-h-btn" type="button" title="Voltear horizontalmente" aria-label="Voltear horizontalmente">
+              <span data-icon="flipH" aria-hidden="true"></span>
+            </button>
+            <button class="tool-btn icon-only" id="crop-flip-v-btn" type="button" title="Voltear verticalmente" aria-label="Voltear verticalmente">
+              <span data-icon="flipV" aria-hidden="true"></span>
+            </button>
+            <div class="crop-actions">
+              <button class="tool-btn icon-only" id="crop-reset-btn" type="button" title="Restablecer: seleccionar toda la imagen" aria-label="Restablecer recorte">
+                <span data-icon="rotateCcw" aria-hidden="true"></span>
+              </button>
+              <button class="btn btn-ghost btn-sm" id="crop-cancel-btn" type="button" title="Cancelar (Esc)">Cancelar</button>
+              <button class="btn btn-primary btn-sm" id="crop-apply-btn" type="button" title="Aplicar recorte (Intro)">
+                <span data-icon="check" aria-hidden="true"></span>
+                <span>Aplicar recorte</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="stage" id="stage">
+          <canvas id="stage-canvas" aria-label="Vista previa de la imagen en edición"></canvas>
+
+          <!-- Aviso de recorte -->
+          <div class="crop-hint" id="crop-hint" hidden>
+            <span data-icon="crop" aria-hidden="true"></span>
+            <span>Arrastra los tiradores para recortar</span>
+            <span class="hint-keys"><kbd>Esc</kbd> cancelar · <kbd>Intro</kbd> aplicar</span>
+          </div>
+
+          <!-- Procesando -->
+          <div class="processing-pill" id="processing-pill" hidden role="status" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="processing-label">Procesando en worker…</span>
+          </div>
+
+          <!-- Información de salida -->
+          <div class="stage-info" id="stage-info" hidden></div>
+
+          <!-- Controles de zoom -->
+          <div class="zoom-controls" id="zoom-controls" hidden aria-label="Controles de zoom">
+            <button id="zoom-out" type="button" title="Alejar" aria-label="Alejar">
+              <span data-icon="zoomOut" aria-hidden="true"></span>
+            </button>
+            <button id="zoom-label" type="button" title="Ver al 100 %" aria-label="Ver al 100 %">100%</button>
+            <button id="zoom-in" type="button" title="Acercar" aria-label="Acercar">
+              <span data-icon="zoomIn" aria-hidden="true"></span>
+            </button>
+            <span class="zoom-sep" aria-hidden="true"></span>
+            <button id="zoom-fit" class="zoom-text" type="button" title="Ajustar la imagen a la ventana (0)">Ajustar</button>
+          </div>
+
+          <!-- Estado vacío / bienvenida -->
+          <section class="hero" id="hero" aria-labelledby="hero-title">
+            <div class="hero-inner">
+              <div class="hero-copy">
+                <span class="eyebrow">
+                  <span class="eyebrow-dot" aria-hidden="true"></span>
+                  100 % local · sin subidas
+                </span>
+                <h1 id="hero-title">Edita tus imágenes<br><em>sin destruir nada.</em></h1>
+                <p class="hero-lead">Recorta, corrige la luz y el color, y exporta con precisión. Cada ajuste vive en una capa reversible y todo ocurre dentro de tu navegador.</p>
+                <div class="hero-actions">
+                  <button class="btn btn-primary btn-lg" id="hero-open-btn" type="button">
+                    <span data-icon="upload" aria-hidden="true"></span>
+                    <span>Elegir una imagen</span>
+                  </button>
+                  <button class="btn btn-secondary btn-lg" id="hero-sample-btn" type="button">
+                    <span data-icon="sparkles" aria-hidden="true"></span>
+                    <span>Probar con una muestra</span>
+                  </button>
+                </div>
+                <p class="hero-drop">o arrastra y suelta aquí · PNG, JPEG o WebP</p>
+                <ul class="hero-features">
+                  <li><span data-icon="crop" aria-hidden="true"></span> Recorte, giro y tamaño</li>
+                  <li><span data-icon="layers" aria-hidden="true"></span> Capas de color reversibles</li>
+                  <li><span data-icon="zap" aria-hidden="true"></span> Worker para imágenes &gt; 20 MP</li>
+                </ul>
+              </div>
+
+              <div class="hero-art" aria-hidden="true">
+                <div class="hero-art-glow"></div>
+                <div class="art-frame">
+                  <div class="art-photo">
+                    <svg viewBox="0 0 560 420" role="presentation" focusable="false">
+                      <defs>
+                        <linearGradient id="artSky" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0" stop-color="#172746"/>
+                          <stop offset="0.34" stop-color="#47305f"/>
+                          <stop offset="0.62" stop-color="#c1595f"/>
+                          <stop offset="0.84" stop-color="#f3995f"/>
+                          <stop offset="1" stop-color="#ffd591"/>
+                        </linearGradient>
+                        <radialGradient id="artGlow" cx="0.5" cy="0.5" r="0.5">
+                          <stop offset="0" stop-color="#ffe9b8" stop-opacity="0.9"/>
+                          <stop offset="0.38" stop-color="#ffb468" stop-opacity="0.42"/>
+                          <stop offset="1" stop-color="#ff9a5a" stop-opacity="0"/>
+                        </radialGradient>
+                        <linearGradient id="artDuneFar" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0" stop-color="#4a2c55"/>
+                          <stop offset="1" stop-color="#7e3c5a"/>
+                        </linearGradient>
+                        <linearGradient id="artDuneMid" x1="0.25" y1="0" x2="0.6" y2="1">
+                          <stop offset="0" stop-color="#e88a62"/>
+                          <stop offset="0.48" stop-color="#b4544f"/>
+                          <stop offset="1" stop-color="#6f2e4d"/>
+                        </linearGradient>
+                        <linearGradient id="artDuneFront" x1="0.2" y1="0" x2="0.8" y2="1">
+                          <stop offset="0" stop-color="#2c2044"/>
+                          <stop offset="1" stop-color="#0e0c1b"/>
+                        </linearGradient>
+                        <linearGradient id="artRidge" x1="0" y1="0" x2="1" y2="0">
+                          <stop offset="0" stop-color="#ffd7a3" stop-opacity="0"/>
+                          <stop offset="0.45" stop-color="#ffd9a8" stop-opacity="0.85"/>
+                          <stop offset="1" stop-color="#ffb56b" stop-opacity="0"/>
+                        </linearGradient>
+                        <linearGradient id="artVignette" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0" stop-color="#070812" stop-opacity="0.34"/>
+                          <stop offset="0.3" stop-color="#070812" stop-opacity="0"/>
+                          <stop offset="1" stop-color="#070812" stop-opacity="0.26"/>
+                        </linearGradient>
+                      </defs>
+                      <rect width="560" height="420" fill="url(#artSky)"/>
+                      <circle cx="385" cy="188" r="190" fill="url(#artGlow)"/>
+                      <circle cx="385" cy="188" r="51" fill="#ffe8b7"/>
+                      <g fill="#3b2a58" opacity="0.45">
+                        <ellipse cx="300" cy="164" rx="150" ry="8"/>
+                        <ellipse cx="430" cy="198" rx="185" ry="10"/>
+                        <ellipse cx="250" cy="220" rx="130" ry="6"/>
+                      </g>
+                      <g fill="none" stroke="#1f1a38" stroke-width="2.2" stroke-linecap="round" opacity="0.7">
+                        <path d="M292 132c5-6 9-6 14 0 5-6 9-6 14 0"/>
+                        <path d="M328 152c4-5 8-5 12 0 4-5 8-5 12 0"/>
+                        <path d="M262 162c3-4 6-4 9 0 3-4 6-4 9 0"/>
+                      </g>
+                      <path d="M0 272 76 226l64 30 74-42 72 42 66-26 88 36 60-24 60 22v156H0Z" fill="url(#artDuneFar)" opacity="0.94"/>
+                      <path d="M0 318c90-44 176-32 256-8 94 28 170-4 304-22v132H0Z" fill="url(#artDuneMid)"/>
+                      <path d="M52 306c72-30 144-22 206-4 86 24 156 2 280-18" fill="none" stroke="url(#artRidge)" stroke-width="4" stroke-linecap="round"/>
+                      <path d="M0 366c118-34 216-10 332 0 86 8 152-22 228-32v86H0Z" fill="url(#artDuneFront)"/>
+                      <path d="M16 360c92-24 188-8 280 2 108 12 178-18 250-30" fill="none" stroke="#ffb16b" stroke-opacity="0.42" stroke-width="2.5" stroke-linecap="round"/>
+                      <rect width="560" height="420" fill="url(#artVignette)"/>
+                    </svg>
+                    <div class="art-grid" aria-hidden="true"></div>
+                    <span class="art-corner tl" aria-hidden="true"></span>
+                    <span class="art-corner tr" aria-hidden="true"></span>
+                    <span class="art-corner bl" aria-hidden="true"></span>
+                    <span class="art-corner br" aria-hidden="true"></span>
+                  </div>
+
+                  <div class="art-chip art-chip-engine">
+                    <span class="engine-dot" aria-hidden="true"></span>
+                    <span><strong>WebGL 2</strong> + Worker</span>
+                  </div>
+                  <div class="art-chip art-chip-layer">
+                    <span class="art-chip-icon" data-icon="sun" aria-hidden="true"></span>
+                    <span class="art-chip-body">
+                      <span class="art-chip-label">Brillo</span>
+                      <span class="art-chip-slider"><i></i></span>
+                    </span>
+                    <span class="art-chip-value">+18</span>
+                  </div>
+                  <div class="art-chip art-chip-export">
+                    <span class="art-chip-icon" data-icon="download" aria-hidden="true"></span>
+                    <span><strong>PNG</strong> · 2,4 MB</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Cargando imagen -->
+          <div class="stage-loading" id="stage-loading" hidden role="status" aria-live="polite">
+            <div class="loader-card">
+              <span class="spinner big" aria-hidden="true"></span>
+              <p id="stage-loading-text">Preparando imagen…</p>
+              <small>Procesando en segundo plano</small>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel derecho: ajustes + exportar -->
+      <aside class="sidebar sidebar-right" id="sidebar-right" aria-label="Ajustes y exportación">
+        <div class="tabs" role="tablist" aria-label="Panel de edición">
+          <button class="tab is-active" id="tab-adjust" type="button" role="tab" aria-selected="true" aria-controls="panel-adjust">
+            Ajustes
+            <span class="tab-count" id="adjust-tab-count" hidden>0</span>
+          </button>
+          <button class="tab" id="tab-export" type="button" role="tab" aria-selected="false" aria-controls="panel-export" tabindex="-1">
+            Exportar
+          </button>
+        </div>
+
+        <!-- Panel de ajustes -->
+        <section class="tab-panel" id="panel-adjust" role="tabpanel" aria-labelledby="tab-adjust">
+          <div class="adjust-intro">
+            <h2>Color y luz</h2>
+            <p>Añade una capa por ajuste. Actívalas, desactívalas o elimínalas cuando quieras: la imagen original nunca se modifica.</p>
+          </div>
+
+          <div class="add-grid" id="add-grid" aria-label="Añadir capa de ajuste">
+            <button class="add-layer-btn" type="button" data-add="brightness" data-type="brightness" title="Añadir capa de brillo">
+              <span class="type-icon" data-icon="sun" aria-hidden="true"></span>
+              <span>Brillo</span>
+              <span class="add-plus" data-icon="plus" aria-hidden="true"></span>
+            </button>
+            <button class="add-layer-btn" type="button" data-add="contrast" data-type="contrast" title="Añadir capa de contraste">
+              <span class="type-icon" data-icon="contrast" aria-hidden="true"></span>
+              <span>Contraste</span>
+              <span class="add-plus" data-icon="plus" aria-hidden="true"></span>
+            </button>
+            <button class="add-layer-btn" type="button" data-add="saturation" data-type="saturation" title="Añadir capa de saturación">
+              <span class="type-icon" data-icon="droplet" aria-hidden="true"></span>
+              <span>Saturación</span>
+              <span class="add-plus" data-icon="plus" aria-hidden="true"></span>
+            </button>
+            <button class="add-layer-btn" type="button" data-add="temperature" data-type="temperature" title="Añadir capa de temperatura">
+              <span class="type-icon" data-icon="thermometer" aria-hidden="true"></span>
+              <span>Temperatura</span>
+              <span class="add-plus" data-icon="plus" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <div class="layer-editor" id="layer-editor" hidden></div>
+
+          <div class="empty-hint" id="adjust-empty">
+            <span class="empty-hint-icon" data-icon="layers" aria-hidden="true"></span>
+            <p><strong>Tu pila de ajustes está vacía.</strong><br>Elige un ajuste de arriba para crear tu primera capa reversible.</p>
+          </div>
+        </section>
+
+        <!-- Panel de exportación -->
+        <section class="tab-panel" id="panel-export" role="tabpanel" aria-labelledby="tab-export" hidden>
+          <div class="export-block">
+            <h3 class="field-title">Formato</h3>
+            <div class="format-grid" id="format-grid" role="radiogroup" aria-label="Formato de exportación">
+              <button class="format-card is-active" type="button" role="radio" aria-checked="true" data-format="png" title="PNG sin pérdida">
+                <span class="format-top"><span class="format-badge format-png">PNG</span><span class="format-check" data-icon="check" aria-hidden="true"></span></span>
+                <span class="format-name">PNG</span>
+                <span class="format-desc">Sin pérdida · transparencia</span>
+              </button>
+              <button class="format-card" type="button" role="radio" aria-checked="false" data-format="jpeg" title="JPEG para fotografías">
+                <span class="format-top"><span class="format-badge format-jpeg">JPG</span><span class="format-check" data-icon="check" aria-hidden="true"></span></span>
+                <span class="format-name">JPEG</span>
+                <span class="format-desc">Ligero · ideal para fotos</span>
+              </button>
+              <button class="format-card" type="button" role="radio" aria-checked="false" data-format="webp" title="WebP con compresión moderna">
+                <span class="format-top"><span class="format-badge format-webp">WEBP</span><span class="format-check" data-icon="check" aria-hidden="true"></span></span>
+                <span class="format-name">WebP</span>
+                <span class="format-desc">Moderno · muy eficiente</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="export-block" id="quality-block">
+            <div class="field-row">
+              <label class="field-title" for="export-quality">Calidad</label>
+              <output class="value-badge" id="quality-value" for="export-quality">90 %</output>
+            </div>
+            <input class="range" id="export-quality" type="range" min="10" max="100" step="1" value="90" aria-label="Calidad de compresión">
+            <div class="range-scale" aria-hidden="true"><span>Menor peso</span><span>Mayor calidad</span></div>
+            <p class="quality-note" id="quality-note"></p>
+          </div>
+          <p class="png-note" id="png-note" hidden><span data-icon="info" aria-hidden="true"></span> PNG usa compresión sin pérdida: no necesita ajuste de calidad.</p>
+
+          <div class="weight-card" id="weight-card" aria-live="polite">
+            <div class="weight-head">
+              <span class="weight-title">Peso estimado</span>
+              <span class="weight-status" id="weight-status">—</span>
+            </div>
+            <div class="weight-value" id="weight-value">—</div>
+            <div class="weight-meta" id="weight-meta">Selecciona un formato</div>
+          </div>
+
+          <p class="export-hint">
+            <span data-icon="lock" aria-hidden="true"></span>
+            El archivo se genera en tu dispositivo. Nada se sube a internet.
+          </p>
+
+          <button class="btn btn-primary btn-export" id="export-btn" type="button" disabled>
+            <span data-icon="download" aria-hidden="true"></span>
+            <span id="export-btn-label">Exportar PNG</span>
+          </button>
+        </section>
+      </aside>
+    </main>
+
+    <!-- Modal de redimensionado -->
+    <div class="modal-backdrop" id="resize-modal" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="resize-title" aria-describedby="resize-desc">
+        <div class="modal-head">
+          <span class="modal-icon" data-icon="resize" aria-hidden="true"></span>
+          <div>
+            <h2 id="resize-title">Redimensionar salida</h2>
+            <p class="modal-sub" id="resize-desc">Define el tamaño final en píxeles. La imagen original no se altera.</p>
+          </div>
+          <button class="icon-btn modal-close" id="resize-close-btn" type="button" aria-label="Cerrar" title="Cerrar (Esc)">
+            <span data-icon="x" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="size-inputs">
+            <div class="dim-field">
+              <label for="resize-width">Ancho</label>
+              <div class="dim-input-wrap">
+                <input id="resize-width" type="number" inputmode="numeric" min="1" max="12000" step="1" autocomplete="off">
+                <span class="unit">px</span>
+              </div>
+            </div>
+            <button class="link-btn" id="resize-link-btn" type="button" aria-pressed="true" aria-label="Mantener proporciones" title="Mantener proporciones">
+              <span data-icon="link" aria-hidden="true"></span>
+            </button>
+            <div class="dim-field">
+              <label for="resize-height">Alto</label>
+              <div class="dim-input-wrap">
+                <input id="resize-height" type="number" inputmode="numeric" min="1" max="12000" step="1" autocomplete="off">
+                <span class="unit">px</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="preset-row" id="resize-presets" aria-label="Escalas rápidas">
+            <button class="preset-btn" type="button" data-scale="25">25 %</button>
+            <button class="preset-btn" type="button" data-scale="50">50 %</button>
+            <button class="preset-btn" type="button" data-scale="75">75 %</button>
+            <button class="preset-btn" type="button" data-scale="100">100 %</button>
+            <button class="preset-btn" type="button" data-scale="150">150 %</button>
+          </div>
+
+          <div class="size-summary">
+            <span id="resize-summary">—</span>
+            <strong id="resize-scale">—</strong>
+          </div>
+          <p class="size-error" id="resize-error" hidden>
+            <span data-icon="alertCircle" aria-hidden="true"></span>
+            <span id="resize-error-text"></span>
+          </p>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-quiet" id="resize-natural-btn" type="button">Tamaño natural</button>
+          <div class="modal-foot-spacer"></div>
+          <button class="btn btn-ghost" id="resize-cancel-btn" type="button">Cancelar</button>
+          <button class="btn btn-primary" id="resize-apply-btn" type="button">Aplicar tamaño</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Superposición para arrastrar archivos -->
+    <div class="drop-overlay" id="drop-overlay" hidden aria-hidden="true">
+      <div class="drop-card">
+        <span class="drop-icon" data-icon="upload" aria-hidden="true"></span>
+        <strong>Suelta tu imagen aquí</strong>
+        <span>PNG, JPEG o WebP · se abrirá directamente en el editor</span>
+      </div>
+    </div>
+
+    <!-- Notificaciones -->
+    <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+    <!-- Fondo para paneles en móvil -->
+    <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
+  </div>
+
+  <noscript>
+    <div class="noscript">Lumen necesita JavaScript para editar imágenes en tu navegador.</div>
+  </noscript>
+
+  <!-- Copia del worker para el modo file:// (ver createWorker en js/app.js).
+       Se mantiene sincronizada con js/worker.js mediante tools/embed-worker.mjs. -->
+  <script type="text/plain" id="lumen-worker-src">
+/* ══════════════════════════════════════════════════════════════════════════
+   Lumen · Worker de imagen
+   Decodifica, renderiza (WebGL 2 → WebGL → filtros de Canvas 2D) y codifica
+   sin tocar el hilo principal. Así las imágenes grandes (> 20 MP) no bloquean
+   la interfaz.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const MAX_LAYERS = 16;
+const MAX_OUTPUT_SIDE = 12000;
+const MAX_OUTPUT_PIXELS = 80_000_000;
+const PREVIEW_MAX = 2048;
+
+const MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
+const TYPE_INDEX = { brightness: 0, contrast: 1, saturation: 2, temperature: 3 };
+const IDENTITY = [1, 0, 0, 0, 1, 0]; // [m00, m01, m02, m10, m11, m12] (fila Mayor)
+
+let caps = null;
+let capsPromise = null;
+let source = null;
+let glState = null;
+let glFailed = false;
+let exportCache = null;
+
+/* ───────────────────────────── Utilidades ──────────────────────────────── */
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const clampByte = (v) => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
+
+function invertAffine(m) {
+  const a = m[0], b = m[1], tx = m[2], c = m[3], d = m[4], ty = m[5];
+  const det = a * d - b * c || 1;
+  return [
+    d / det, -b / det, (b * ty - d * tx) / det,
+    -c / det, a / det, (c * tx - a * ty) / det,
+  ];
+}
+
+function orientedDims(m, w0, h0) {
+  const swapped = Math.abs(m[0]) < 0.5;
+  return swapped ? [h0, w0] : [w0, h0];
+}
+
+function normalizeState(raw) {
+  const s = raw || {};
+  const orientation = Array.isArray(s.orientation) && s.orientation.length === 6
+    ? s.orientation.map(Number)
+    : IDENTITY.slice();
+  const c = s.crop || { x: 0, y: 0, w: 1, h: 1 };
+  const crop = {
+    x: clamp(Number.isFinite(+c.x) ? +c.x : 0, 0, 1),
+    y: clamp(Number.isFinite(+c.y) ? +c.y : 0, 0, 1),
+    w: clamp(Number.isFinite(+c.w) ? +c.w : 1, 0.0001, 1),
+    h: clamp(Number.isFinite(+c.h) ? +c.h : 1, 0.0001, 1),
+  };
+  if (crop.x + crop.w > 1) crop.x = Math.max(0, 1 - crop.w);
+  if (crop.y + crop.h > 1) crop.y = Math.max(0, 1 - crop.h);
+  return {
+    orientation,
+    crop,
+    layers: Array.isArray(s.layers) ? s.layers : [],
+    resize: s.resize || null,
+  };
+}
+
+function naturalDims(state, fullW, fullH) {
+  return {
+    w: Math.max(1, Math.round(state.crop.w * fullW)),
+    h: Math.max(1, Math.round(state.crop.h * fullH)),
+  };
+}
+
+function previewDimsFor(w, h) {
+  const scale = Math.min(1, PREVIEW_MAX / Math.max(w, h));
+  return {
+    w: Math.max(1, Math.round(w * scale)),
+    h: Math.max(1, Math.round(h * scale)),
+  };
+}
+
+function previewOutputDims(state, natural) {
+  const r = state.resize || {};
+  let w = Math.round(Number(r.width));
+  let h = Math.round(Number(r.height));
+  if (!Number.isFinite(w) || w < 1) w = natural.w;
+  if (!Number.isFinite(h) || h < 1) h = natural.h;
+  const factor = Math.min(
+    1,
+    MAX_OUTPUT_SIDE / w,
+    MAX_OUTPUT_SIDE / h,
+    Math.sqrt(MAX_OUTPUT_PIXELS / (w * h)),
+  );
+  if (factor < 1) {
+    w = Math.max(1, Math.floor(w * factor));
+    h = Math.max(1, Math.floor(h * factor));
+  }
+  return { w, h };
+}
+
+function activeLayers(state) {
+  const out = [];
+  for (const layer of state.layers) {
+    if (!layer || layer.enabled === false) continue;
+    const idx = TYPE_INDEX[layer.type];
+    const value = Number(layer.value);
+    if (idx === undefined || !Number.isFinite(value) || Math.abs(value) < 0.0001) continue;
+    out.push({ type: layer.type, index: idx, value: clamp(value, -100, 100) });
+    if (out.length >= MAX_LAYERS) break;
+  }
+  return out;
+}
+
+/* ─────────────────────── Capacidades del navegador ─────────────────────── */
+
+async function detectCaps() {
+  const c = {
+    offscreen: typeof OffscreenCanvas !== 'undefined',
+    webgl: false,
+    webgl2: false,
+    filter: false,
+    formats: { png: false, jpeg: false, webp: false },
+  };
+  if (!c.offscreen) return c;
+
+  try { c.webgl2 = !!new OffscreenCanvas(1, 1).getContext('webgl2'); } catch { /* sin WebGL 2 */ }
+  try {
+    if (!c.webgl2) c.webgl = !!new OffscreenCanvas(1, 1).getContext('webgl');
+    else c.webgl = true;
+  } catch { /* sin WebGL */ }
+
+  try {
+    const probe = new OffscreenCanvas(2, 2);
+    const ctx = probe.getContext('2d');
+    c.filter = !!ctx && typeof ctx.filter === 'string';
+  } catch { c.filter = false; }
+
+  for (const [key, mime] of Object.entries(MIME)) {
+    try {
+      const test = new OffscreenCanvas(2, 2);
+      const ctx = test.getContext('2d');
+      ctx.fillStyle = '#ff5500';
+      ctx.fillRect(0, 0, 2, 2);
+      const blob = await test.convertToBlob({ type: mime, quality: 0.8 });
+      c.formats[key] = !!blob && blob.type === mime;
+    } catch {
+      c.formats[key] = false;
+    }
+  }
+  return c;
+}
+
+function getCaps() {
+  if (caps) return Promise.resolve(caps);
+  if (!capsPromise) {
+    capsPromise = detectCaps().then((c) => {
+      caps = c;
+      return c;
+    });
+  }
+  return capsPromise;
+}
+
+/* ───────────────────────────── WebGL ───────────────────────────────────── */
+
+function buildFragmentSource(isWebGL2) {
+  const sampleFn = isWebGL2 ? 'texture' : 'texture2D';
+  const body = `
+  vec2 outN = vec2(vUV.x, 1.0 - vUV.y);
+  vec2 viewN = uCrop.xy + outN * uCrop.zw;
+  vec2 srcN = vec2(dot(uInv0, vec3(viewN, 1.0)), dot(uInv1, vec3(viewN, 1.0)));
+  vec4 c = ${sampleFn}(uSource, srcN);
+  vec3 col = c.rgb;
+  for (int i = 0; i < ${MAX_LAYERS}; i++) {
+    if (i < uCount) {
+      int t = uTypes[i];
+      float v = uValues[i];
+      if (v > 0.0001 || v < -0.0001) {
+        if (t == 0) {
+          col *= (1.0 + v * 0.01);
+        } else if (t == 1) {
+          col = (col - 0.5) * (1.0 + v * 0.01) + 0.5;
+        } else if (t == 2) {
+          float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col = mix(vec3(l), col, 1.0 + v * 0.01);
+        } else {
+          float k = v * 0.01;
+          col = vec3(
+            col.r * (1.0 + 0.24 * k),
+            col.g * (1.0 + 0.03 * k),
+            col.b * (1.0 - 0.24 * k)
+          );
+        }
+        col = clamp(col, 0.0, 1.0);
+      }
+    }
+  }
+  float alpha = c.a;
+  vec3 rgb;
+  if (uFlatten > 0.5) {
+    rgb = col * alpha + (1.0 - alpha);
+    alpha = 1.0;
+  } else {
+    rgb = col * alpha;
+  }
+  `;
+
+  const uniforms = `
+  uniform sampler2D uSource;
+  uniform vec3 uInv0;
+  uniform vec3 uInv1;
+  uniform vec4 uCrop;
+  uniform float uFlatten;
+  uniform int uCount;
+  uniform int uTypes[${MAX_LAYERS}];
+  uniform float uValues[${MAX_LAYERS}];
+  `;
+
+  if (isWebGL2) {
+    return `#version 300 es
+precision highp float;
+in vec2 vUV;
+${uniforms}
+out vec4 outColor;
+void main() {
+${body}
+  outColor = vec4(rgb, alpha);
+}
+`;
+  }
+  return `precision highp float;
+varying vec2 vUV;
+${uniforms}
+void main() {
+${body}
+  gl_FragColor = vec4(rgb, alpha);
+}
+`;
+}
+
+function buildProgram(gl, isWebGL2) {
+  const vsSource = isWebGL2
+    ? `#version 300 es
+in vec2 aPos;
+out vec2 vUV;
+void main() {
+  vUV = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`
+    : `attribute vec2 aPos;
+varying vec2 vUV;
+void main() {
+  vUV = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+  const compile = (type, src) => {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, src);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      throw new Error(`Shader: ${log}`);
+    }
+    return shader;
+  };
+
+  const vs = compile(gl.VERTEX_SHADER, vsSource);
+  const fs = compile(gl.FRAGMENT_SHADER, buildFragmentSource(isWebGL2));
+  const program = gl.createProgram();
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.bindAttribLocation(program, 0, 'aPos');
+  gl.linkProgram(program);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(program);
+    gl.deleteProgram(program);
+    throw new Error(`Programa GL: ${log}`);
+  }
+  return program;
+}
+
+function ensureGL() {
+  if (glState) return glState.lost ? null : glState;
+  if (glFailed || !caps || (!caps.webgl2 && !caps.webgl)) return null;
+
+  try {
+    const canvas = new OffscreenCanvas(1, 1);
+    const attrs = {
+      alpha: true,
+      depth: false,
+      stencil: false,
+      antialias: false,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+      powerPreference: 'high-performance',
+    };
+    let gl = null;
+    let isWebGL2 = false;
+    if (caps.webgl2) {
+      gl = canvas.getContext('webgl2', attrs);
+      isWebGL2 = !!gl;
+    }
+    if (!gl) {
+      gl = canvas.getContext('webgl', attrs) || canvas.getContext('experimental-webgl', attrs);
+      isWebGL2 = false;
+    }
+    if (!gl) {
+      glFailed = true;
+      return null;
+    }
+
+    const program = buildProgram(gl, isWebGL2);
+    const loc = {};
+    for (const name of ['uSource', 'uInv0', 'uInv1', 'uCrop', 'uFlatten', 'uCount', 'uTypes', 'uValues']) {
+      loc[name] = gl.getUniformLocation(program, name);
+    }
+
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+
+    const state = {
+      canvas,
+      gl,
+      isWebGL2,
+      program,
+      loc,
+      buffer,
+      texture,
+      attrs,
+      maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      maxViewport: Array.from(gl.getParameter(gl.MAX_VIEWPORT_DIMS) || [4096, 4096]),
+      textureBitmap: null,
+      lost: false,
+    };
+
+    canvas.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      state.lost = true;
+      state.textureBitmap = null;
+      exportCache = null;
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      // Sin restauración manual: a partir de aquí se usa Canvas 2D.
+      state.lost = true;
+      state.textureBitmap = null;
+    });
+
+    glState = state;
+    return state;
+  } catch (err) {
+    console.warn('[Lumen worker] WebGL no disponible; se usará Canvas 2D.', err);
+    glFailed = true;
+    return null;
+  }
+}
+
+function uploadTexture(g, bitmap) {
+  const gl = g.gl;
+  gl.bindTexture(gl.TEXTURE_2D, g.texture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  if (g.isWebGL2) {
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  } else {
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  }
+  const error = gl.getError();
+  if (error !== gl.NO_ERROR) throw new Error(`No se pudo subir la textura (${error}).`);
+  g.textureBitmap = bitmap;
+}
+
+function tryRenderGL(state, inv, crop, targetW, targetH, flatten) {
+  if (!glState || glState.lost || !source || glState.textureBitmap !== source.bitmap) return null;
+  const g = glState;
+  const gl = g.gl;
+  if (targetW > g.maxViewport[0] || targetH > g.maxViewport[1]) return null;
+
+  try {
+    g.canvas.width = targetW;
+    g.canvas.height = targetH;
+    if (gl.drawingBufferWidth < targetW || gl.drawingBufferHeight < targetH) return null;
+
+    gl.viewport(0, 0, targetW, targetH);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.colorMask(true, true, true, true);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.useProgram(g.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, g.texture);
+    gl.uniform1i(g.loc.uSource, 0);
+    gl.uniform3f(g.loc.uInv0, inv[0], inv[1], inv[2]);
+    gl.uniform3f(g.loc.uInv1, inv[3], inv[4], inv[5]);
+    gl.uniform4f(g.loc.uCrop, crop.x, crop.y, crop.w, crop.h);
+    gl.uniform1f(g.loc.uFlatten, flatten ? 1 : 0);
+
+    const active = activeLayers(state);
+    const types = new Int32Array(active.length);
+    const values = new Float32Array(active.length);
+    active.forEach((layer, i) => {
+      types[i] = layer.index;
+      values[i] = layer.value;
+    });
+    gl.uniform1i(g.loc.uCount, active.length);
+    if (active.length > 0) {
+      gl.uniform1iv(g.loc.uTypes, types);
+      gl.uniform1fv(g.loc.uValues, values);
+    }
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) throw new Error(`Error de dibujo GL (${error}).`);
+    return g.canvas;
+  } catch (err) {
+    console.warn('[Lumen worker] Fallo en render WebGL; se usa Canvas 2D.', err);
+    return null;
+  }
+}
+
+/* ───────────────────────── Canvas 2D (fallback) ───────────────────────── */
+
+function applyTemperaturePixels(data, value) {
+  const k = clamp(value, -100, 100) / 100;
+  const mr = 1 + 0.24 * k;
+  const mg = 1 + 0.03 * k;
+  const mb = 1 - 0.24 * k;
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = clampByte(data[i] * mr);
+    data[i + 1] = clampByte(data[i + 1] * mg);
+    data[i + 2] = clampByte(data[i + 2] * mb);
+  }
+}
+
+/** Último recurso si el navegador no implementa ctx.filter: mismas fórmulas que WebGL. */
+function applyLayersToPixels(data, layers) {
+  for (const layer of layers) {
+    const v = layer.value;
+    if (layer.type === 'temperature') {
+      applyTemperaturePixels(data, v);
+      continue;
+    }
+    const factor = 1 + v / 100;
+    for (let i = 0; i < data.length; i += 4) {
+      let r = data[i] / 255;
+      let g = data[i + 1] / 255;
+      let b = data[i + 2] / 255;
+      if (layer.type === 'brightness') {
+        r *= factor; g *= factor; b *= factor;
+      } else if (layer.type === 'contrast') {
+        r = (r - 0.5) * factor + 0.5; g = (g - 0.5) * factor + 0.5; b = (b - 0.5) * factor + 0.5;
+      } else if (layer.type === 'saturation') {
+        const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        r = l + (r - l) * factor; g = l + (g - l) * factor; b = l + (b - l) * factor;
+      }
+      data[i] = clampByte(r * 255);
+      data[i + 1] = clampByte(g * 255);
+      data[i + 2] = clampByte(b * 255);
+    }
+  }
+}
+
+function flattenOnWhite(srcCanvas, targetW, targetH) {
+  const out = new OffscreenCanvas(targetW, targetH);
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetW, targetH);
+  ctx.drawImage(srcCanvas, 0, 0);
+  return out;
+}
+
+function render2D(state, inv, crop, targetW, targetH, flatten, useFilter) {
+  const bitmap = source.bitmap;
+  const w0 = source.width;
+  const h0 = source.height;
+  const forward = invertAffine(inv);
+
+  const base = new OffscreenCanvas(targetW, targetH);
+  const bctx = base.getContext('2d', { willReadFrequently: false });
+  bctx.imageSmoothingEnabled = true;
+  bctx.imageSmoothingQuality = 'high';
+
+  // Transformación source-px → salida-px aplicando orientación, recorte y tamaño.
+  // El aplanado sobre blanco (JPEG) se hace al final, después de los ajustes,
+  // igual que en el shader WebGL: así una zona transparente no altera su color
+  // de fondo al aplicar brillo, contraste o temperatura.
+  const sx = targetW / crop.w;
+  const sy = targetH / crop.h;
+  const a = (sx * forward[0]) / w0;
+  const c = (sx * forward[1]) / h0;
+  const e = sx * (forward[2] - crop.x);
+  const b = (sy * forward[3]) / w0;
+  const d = (sy * forward[4]) / h0;
+  const f = sy * (forward[5] - crop.y);
+
+  bctx.save();
+  bctx.setTransform(a, b, c, d, e, f);
+  bctx.drawImage(bitmap, 0, 0, w0, h0);
+  bctx.restore();
+
+  const finish = (canvas) => ({
+    canvas: flatten ? flattenOnWhite(canvas, targetW, targetH) : canvas,
+    engine: 'Canvas 2D',
+  });
+
+  const layers = activeLayers(state);
+  if (layers.length === 0) return finish(base);
+
+  if (!useFilter) {
+    const imageData = bctx.getImageData(0, 0, targetW, targetH);
+    applyLayersToPixels(imageData.data, layers);
+    bctx.putImageData(imageData, 0, 0);
+    return finish(base);
+  }
+
+  let current = base;
+  let workCanvas = null;
+  let wctx = null;
+
+  for (const layer of layers) {
+    if (layer.type === 'temperature') {
+      // El canal de temperatura se aplica por píxel para conservar el alfa.
+      const cctx = current.getContext('2d');
+      const imageData = cctx.getImageData(0, 0, targetW, targetH);
+      applyTemperaturePixels(imageData.data, layer.value);
+      cctx.putImageData(imageData, 0, 0);
+      continue;
+    }
+
+    const factor = 1 + layer.value / 100;
+    const fn = layer.type === 'brightness' ? 'brightness'
+      : layer.type === 'contrast' ? 'contrast'
+        : layer.type === 'saturation' ? 'saturate' : null;
+    if (!fn) continue;
+
+    if (!workCanvas) {
+      workCanvas = new OffscreenCanvas(targetW, targetH);
+      wctx = workCanvas.getContext('2d');
+    }
+    wctx.save();
+    wctx.setTransform(1, 0, 0, 1, 0, 0);
+    wctx.globalAlpha = 1;
+    wctx.globalCompositeOperation = 'source-over';
+    wctx.filter = 'none';
+    wctx.clearRect(0, 0, targetW, targetH);
+    wctx.filter = `${fn}(${factor.toFixed(5)})`;
+    wctx.drawImage(current, 0, 0);
+    wctx.restore();
+
+    const tmp = current;
+    current = workCanvas;
+    workCanvas = tmp;
+    wctx = workCanvas.getContext('2d');
+  }
+
+  return finish(current);
+}
+
+/* ───────────────────────────── Carga de imagen ─────────────────────────── */
+
+async function loadImage(msg) {
+  await getCaps();
+  if (!caps.offscreen) {
+    throw new Error('Este navegador no admite OffscreenCanvas, necesario para procesar imágenes en segundo plano.');
+  }
+
+  let bitmap = null;
+  const blob = new Blob([msg.buffer], { type: msg.mime || '' });
+  // premultiplyAlpha:'none' conserva los colores rectos para poder subirlos a
+  // WebGL sin oscurecer los bordes semitransparentes (el fallo clásico de alfa).
+  try {
+    bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image', premultiplyAlpha: 'none' });
+  } catch {
+    try {
+      bitmap = await createImageBitmap(blob, { premultiplyAlpha: 'none' });
+    } catch {
+      try {
+        bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+      } catch {
+        try {
+          bitmap = await createImageBitmap(blob);
+        } catch {
+          throw new Error('No se pudo decodificar la imagen. Prueba con un archivo PNG, JPEG o WebP válido.');
+        }
+      }
+    }
+  }
+  if (!bitmap || !bitmap.width || !bitmap.height) {
+    throw new Error('La imagen no tiene dimensiones válidas.');
+  }
+
+  let engine = 'Canvas 2D';
+  const g = ensureGL();
+  if (g && bitmap.width <= g.maxTextureSize && bitmap.height <= g.maxTextureSize
+    && bitmap.width * bitmap.height <= MAX_OUTPUT_PIXELS) {
+    try {
+      uploadTexture(g, bitmap);
+      engine = g.isWebGL2 ? 'WebGL 2' : 'WebGL';
+    } catch (err) {
+      console.warn('[Lumen worker] No se pudo preparar la textura WebGL; se usará Canvas 2D.', err);
+      g.textureBitmap = null;
+      engine = 'Canvas 2D';
+    }
+  }
+
+  const previous = source;
+  source = {
+    bitmap,
+    width: bitmap.width,
+    height: bitmap.height,
+    name: msg.name || 'imagen',
+    size: msg.size || blob.size,
+    mime: msg.mime || blob.type || '',
+  };
+  if (previous && previous.bitmap !== bitmap) {
+    try { previous.bitmap.close(); } catch { /* ya cerrado */ }
+  }
+  exportCache = null;
+
+  return {
+    width: source.width,
+    height: source.height,
+    engine,
+    filter: caps.filter,
+    formats: caps.formats,
+  };
+}
+
+/* ───────────────────────────── Vista previa ────────────────────────────── */
+
+async function handleRender(msg) {
+  if (!source) throw new Error('No hay ninguna imagen cargada.');
+  await getCaps();
+
+  const state = normalizeState(msg.state);
+  const cropMode = !!msg.cropMode;
+  const w0 = source.width;
+  const h0 = source.height;
+  const [fullW, fullH] = orientedDims(state.orientation, w0, h0);
+  const inv = invertAffine(state.orientation);
+
+  let crop;
+  let outW;
+  let outH;
+  let natural;
+  if (cropMode) {
+    crop = { x: 0, y: 0, w: 1, h: 1 };
+    natural = { w: fullW, h: fullH };
+    outW = fullW;
+    outH = fullH;
+  } else {
+    crop = state.crop;
+    natural = naturalDims(state, fullW, fullH);
+    const out = previewOutputDims(state, natural);
+    outW = out.w;
+    outH = out.h;
+  }
+  const preview = previewDimsFor(outW, outH);
+
+  let canvas = null;
+  let engine = '';
+  const glCanvas = tryRenderGL(state, inv, crop, preview.w, preview.h, false);
+  if (glCanvas) {
+    canvas = glCanvas;
+    engine = glState.isWebGL2 ? 'WebGL 2' : 'WebGL';
+  } else {
+    const res = render2D(state, inv, crop, preview.w, preview.h, false, caps.filter);
+    canvas = res.canvas;
+    engine = res.engine;
+  }
+
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(canvas);
+  } catch (err) {
+    if (engine.startsWith('WebGL')) {
+      // Copia de seguridad si el navegador no permite tomar un bitmap del lienzo GL.
+      const copy = new OffscreenCanvas(preview.w, preview.h);
+      copy.getContext('2d').drawImage(canvas, 0, 0);
+      bitmap = await createImageBitmap(copy);
+    } else {
+      throw err;
+    }
+  }
+
+  return {
+    bitmap,
+    meta: {
+      width: preview.w,
+      height: preview.h,
+      finalWidth: outW,
+      finalHeight: outH,
+      fullWidth: fullW,
+      fullHeight: fullH,
+      naturalWidth: natural.w,
+      naturalHeight: natural.h,
+      engine,
+      cropMode,
+    },
+  };
+}
+
+/* ───────────────────────────── Exportación ─────────────────────────────── */
+
+async function handleExport(msg) {
+  if (!source) throw new Error('No hay ninguna imagen cargada.');
+  await getCaps();
+
+  const format = msg.format;
+  const mime = MIME[format];
+  if (!mime) throw new Error('Formato de exportación no válido.');
+  if (!caps.formats[format]) throw new Error('Este navegador no puede exportar en ese formato.');
+
+  const key = msg.key || '';
+  const mode = msg.mode === 'download' ? 'download' : 'estimate';
+
+  // Reutiliza la última estimación si coincide exactamente con la petición.
+  if (exportCache && exportCache.key === key && exportCache.format === format) {
+    const cached = exportCache;
+    if (mode === 'download') {
+      exportCache = null;
+      return { ...cached.meta, buffer: cached.buffer, cached: true };
+    }
+    return { ...cached.meta, cached: true };
+  }
+
+  const state = normalizeState(msg.state);
+  const inv = invertAffine(state.orientation);
+
+  const rw = Math.round(Number(state.resize && state.resize.width));
+  const rh = Math.round(Number(state.resize && state.resize.height));
+  if (!Number.isFinite(rw) || !Number.isFinite(rh) || rw < 1 || rh < 1) {
+    throw new Error('Las dimensiones de salida no son válidas.');
+  }
+  if (rw > MAX_OUTPUT_SIDE || rh > MAX_OUTPUT_SIDE) {
+    throw new Error(`El lado mayor no puede superar ${MAX_OUTPUT_SIDE} px.`);
+  }
+  if (rw * rh > MAX_OUTPUT_PIXELS) {
+    throw new Error(`La salida no puede superar ${MAX_OUTPUT_PIXELS / 1_000_000} megapíxeles.`);
+  }
+
+  const flatten = format === 'jpeg';
+  const quality = format === 'png' ? undefined : clamp(Number(msg.quality ?? 0.9), 0.01, 1);
+  const blobOptions = format === 'png' ? { type: mime } : { type: mime, quality };
+
+  let canvas = null;
+  let engine = '';
+  const glCanvas = tryRenderGL(state, inv, state.crop, rw, rh, flatten);
+  if (glCanvas) {
+    canvas = glCanvas;
+    engine = glState.isWebGL2 ? 'WebGL 2' : 'WebGL';
+  } else {
+    const res = render2D(state, inv, state.crop, rw, rh, flatten, caps.filter);
+    canvas = res.canvas;
+    engine = res.engine;
+  }
+
+  let blob;
+  if (engine.startsWith('WebGL')) {
+    // El búfer WebGL está premultiplicado; se pasa por un lienzo 2D para que el
+    // codificador reciba valores alfa rectos y colores exactos (PNG/WebP).
+    const copy = new OffscreenCanvas(rw, rh);
+    const cctx = copy.getContext('2d');
+    if (flatten) {
+      cctx.fillStyle = '#ffffff';
+      cctx.fillRect(0, 0, rw, rh);
+    }
+    cctx.drawImage(canvas, 0, 0);
+    blob = await copy.convertToBlob(blobOptions);
+  } else {
+    blob = await canvas.convertToBlob(blobOptions);
+  }
+  if (!blob) throw new Error('No se pudo codificar el archivo.');
+
+  const buffer = await blob.arrayBuffer();
+  const meta = {
+    size: buffer.byteLength,
+    type: blob.type || mime,
+    width: rw,
+    height: rh,
+    engine,
+  };
+
+  if (mode === 'download') {
+    exportCache = null;
+    return { ...meta, buffer };
+  }
+  exportCache = { key, format, buffer, meta };
+  return { ...meta, cached: false };
+}
+
+/* ───────────────────────────── Mensajería ──────────────────────────────── */
+
+async function processMessage(msg) {
+  const id = msg.id;
+
+  try {
+    switch (msg.type) {
+      case 'init': {
+        const c = await getCaps();
+        self.postMessage({
+          id,
+          ok: true,
+          caps: c,
+          engine: c.webgl2 ? 'WebGL 2' : c.webgl ? 'WebGL' : 'Canvas 2D',
+        });
+        return;
+      }
+      case 'load': {
+        const result = await loadImage(msg);
+        self.postMessage({ id, ok: true, ...result });
+        return;
+      }
+      case 'render': {
+        const result = await handleRender(msg);
+        self.postMessage(
+          { id, ok: true, ...result.meta, bitmap: result.bitmap },
+          [result.bitmap],
+        );
+        return;
+      }
+      case 'export': {
+        const result = await handleExport(msg);
+        if (result.buffer) {
+          self.postMessage({ id, ok: true, ...result }, [result.buffer]);
+        } else {
+          self.postMessage({ id, ok: true, ...result });
+        }
+        return;
+      }
+      default:
+        throw new Error('Operación no soportada por el worker.');
+    }
+  } catch (err) {
+    self.postMessage({
+      id,
+      ok: false,
+      error: err && err.message ? err.message : String(err),
+    });
+  }
+}
+
+// Las peticiones se encadenan: vista previa, estimación y exportación comparten
+// el mismo lienzo WebGL y el mismo estado del worker. Así una estimación o una
+// carga nueva nunca pueden pisar un render que todavía se está copiando.
+let jobQueue = Promise.resolve();
+
+self.onmessage = (event) => {
+  const msg = event.data || {};
+  if (!msg.id) return;
+  jobQueue = jobQueue
+    .then(() => processMessage(msg))
+    .catch((err) => console.error('[Lumen worker] Error inesperado en la cola:', err));
+};
+</script>
+  <script src="js/app.js"></script>
+</body>
+</html>
